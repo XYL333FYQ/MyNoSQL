@@ -71,29 +71,27 @@ public class Client {
             // 发送命令
             out.println(command);
 
-            // 读取响应（可能多行，STATUS 行 + DATA/MESSAGE 行）
+            // 给服务器一点时间完成响应
+            try { Thread.sleep(50); } catch (InterruptedException ignored) {}
+
+            // 读取响应（多行）：STATUS 行始终是最后一行
+            // 在遇到 STATUS 行之前的所有行都是 DATA 内容
             StringBuilder responseBuilder = new StringBuilder();
             String line;
             while ((line = in.readLine()) != null) {
-                responseBuilder.append(line).append("\n");
-                // 如果已经读到 STATUS 行，检查是否需要继续读
                 if (line.startsWith("STATUS:")) {
-                    // 继续读下一行（DATA 或 MESSAGE）
-                    // 用 ready() 检查是否有更多数据，短暂等待
-                    Thread.sleep(10);
-                    if (!in.ready()) break;
-                } else {
+                    // STATUS 行：标记响应结束，保存状态并退出
+                    responseBuilder.insert(0, line + "\n");
                     break;
                 }
+                // 非 STATUS 行：属于 DATA/MESSAGE 内容，追加到末尾
+                responseBuilder.append(line).append("\n");
             }
 
             return Response.fromProtocolString(responseBuilder.toString().trim());
 
         } catch (IOException e) {
             return Response.error("通信错误: " + e.getMessage());
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            return Response.error("中断");
         }
     }
 

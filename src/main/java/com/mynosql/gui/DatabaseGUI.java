@@ -279,16 +279,17 @@ public class DatabaseGUI extends JFrame {
         if (!connected) return "未连接";
         try {
             out.println(command);
+            // 给服务器一点时间完成响应
+            try { Thread.sleep(50); } catch (InterruptedException ignored) {}
+            // 读取响应：STATUS 行始终是最后一行，之前的都是 DATA 内容
             StringBuilder sb = new StringBuilder();
             String line;
             while ((line = in.readLine()) != null) {
-                sb.append(line).append("\n");
                 if (line.startsWith("STATUS:")) {
-                    Thread.sleep(10);
-                    if (!in.ready()) break;
-                } else {
+                    sb.insert(0, line + "\n");
                     break;
                 }
+                sb.append(line).append("\n");
             }
             return sb.toString().trim();
         } catch (Exception e) {

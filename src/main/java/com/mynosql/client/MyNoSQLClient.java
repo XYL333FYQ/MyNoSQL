@@ -71,18 +71,18 @@ public class MyNoSQLClient implements AutoCloseable {
 
         out.println(command);
 
-        // 读取响应
+        // 给服务器一点时间完成响应
+        try { Thread.sleep(50); } catch (InterruptedException ignored) {}
+
+        // 读取响应：STATUS 行始终是最后一行，之前的都是 DATA 内容
         StringBuilder sb = new StringBuilder();
         String line;
         while ((line = in.readLine()) != null) {
-            sb.append(line).append("\n");
-            // STATUS 行后可能还有 DATA/MESSAGE
             if (line.startsWith("STATUS:")) {
-                try { Thread.sleep(10); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); }
-                if (!in.ready()) break;
-            } else {
+                sb.insert(0, line + "\n");
                 break;
             }
+            sb.append(line).append("\n");
         }
 
         Response response = Response.fromProtocolString(sb.toString().trim());
