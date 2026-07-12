@@ -130,7 +130,7 @@ public class FileManager {
 
                     // 根据类型名还原 ValueWrapper
                     ValueWrapper.ValueType type = ValueWrapper.ValueType.valueOf(typeName);
-                    ValueWrapper value = ValueWrapper.fromString(valueStr, type);
+                    ValueWrapper value = ValueWrapper.fromPersistedString(valueStr, type);
                     data.put(key, value);
                 }
 
@@ -206,10 +206,7 @@ public class FileManager {
             // 3. 删除未压缩的归档文件（只保留 .gz）
             Files.deleteIfExists(Path.of(archivePath));
 
-            // 4. 清空当前数据文件（创建新的空文件）
-            try (FileOutputStream fos = new FileOutputStream(dataFilePath)) {
-                // 空文件，什么都不写
-            }
+            // 不需要清空数据文件，下次 save() 会重新写入完整数据
 
             long compressedSize = new File(gzipPath).length();
             System.out.println("[FileManager] Rotate 完成: " + gzipPath +

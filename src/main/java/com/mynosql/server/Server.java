@@ -110,7 +110,7 @@ public class Server {
             String confPath = Server.class.getClassLoader().getResource(Config.CLUSTER_CONF) != null
                     ? Server.class.getClassLoader().getResource(Config.CLUSTER_CONF).getPath()
                     : Config.CLUSTER_CONF;
-            clusterConfig.loadFromFile(Config.CLUSTER_CONF);
+            clusterConfig.loadFromFile(confPath);
             replicationManager.loadFromConfig(clusterConfig);
             System.out.println("[Server] Master 模式，已注册 " + replicationManager.getSlaveCount() + " 个 Slave");
         } else {

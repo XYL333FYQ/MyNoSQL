@@ -81,31 +81,6 @@ public class ClusterConfig {
         return new String[]{parts[0].trim(), parts[1].trim()};
     }
 
-    /**
-     * 从命令行参数加载配置
-     * 用法：--role master --port 9527
-     *       --role slave --port 9528 --master localhost:9527
-     */
-    public void loadFromArgs(String[] args) {
-        for (int i = 0; i < args.length; i++) {
-            switch (args[i]) {
-                case "--role" -> {
-                    // 下一个参数是角色
-                }
-                case "--port" -> {
-                    if (i + 1 < args.length) {
-                        masterPort = Integer.parseInt(args[++i]);
-                    }
-                }
-                case "--master" -> {
-                    if (i + 1 < args.length) {
-                        masterAddress = args[++i];
-                    }
-                }
-            }
-        }
-    }
-
     // ========== getter ==========
 
     public String getMasterAddress() { return masterAddress; }

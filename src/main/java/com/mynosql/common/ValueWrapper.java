@@ -113,7 +113,13 @@ public class ValueWrapper implements Serializable {
     public static ValueWrapper fromString(String rawValue, ValueType targetType) {
         return switch (targetType) {
             case STRING  -> new ValueWrapper(rawValue, ValueType.STRING);
-            case INTEGER -> new ValueWrapper(Integer.parseInt(rawValue), ValueType.INTEGER);
+            case INTEGER -> {
+                try {
+                    yield new ValueWrapper(Integer.parseInt(rawValue), ValueType.INTEGER);
+                } catch (NumberFormatException e) {
+                    yield autoDetect(rawValue);  // 超出 int 范围时回退到自动检测
+                }
+            }
             case LONG    -> new ValueWrapper(Long.parseLong(rawValue), ValueType.LONG);
             case DOUBLE  -> new ValueWrapper(Double.parseDouble(rawValue), ValueType.DOUBLE);
             case BOOLEAN -> new ValueWrapper(Boolean.parseBoolean(rawValue), ValueType.BOOLEAN);
@@ -129,6 +135,33 @@ public class ValueWrapper implements Serializable {
                 yield new ValueWrapper(map, ValueType.MAP);
             }
         };
+    }
+
+    /**
+     * 从持久化字符串还原 ValueWrapper（用于从磁盘加载数据）
+     * 与 fromString 不同：List/Map 类型用 JSON 解析还原，而不是把字符串当元素
+     */
+    public static ValueWrapper fromPersistedString(String rawValue, ValueType type) {
+        if (type == ValueType.LIST) {
+            // 用手写 JSON 解析器还原 List（不依赖 Gson，体现 Java 基础）
+            Object parsed = SimpleJson.fromJson(rawValue);
+            if (parsed instanceof java.util.List<?> list) {
+                return new ValueWrapper(list, ValueType.LIST);
+            }
+            // 解析失败，回退：创建单元素 List
+            java.util.List<String> fallback = new java.util.ArrayList<>();
+            fallback.add(rawValue);
+            return new ValueWrapper(fallback, ValueType.LIST);
+        }
+        if (type == ValueType.MAP) {
+            Object parsed = SimpleJson.fromJson(rawValue);
+            if (parsed instanceof java.util.Map<?, ?> map) {
+                return new ValueWrapper(map, ValueType.MAP);
+            }
+            return new ValueWrapper(new java.util.HashMap<>(), ValueType.MAP);
+        }
+        // 其他类型走原来的 fromString
+        return fromString(rawValue, type);
     }
 
     /**

@@ -71,9 +71,6 @@ public class Client {
             // 发送命令
             out.println(command);
 
-            // 给服务器一点时间完成响应
-            try { Thread.sleep(50); } catch (InterruptedException ignored) {}
-
             // 【新协议格式】
             // 第一行：STATUS:OK 或 STATUS:ERROR
             // 后续行：DATA:xxx 或 MESSAGE:xxx（可多行）

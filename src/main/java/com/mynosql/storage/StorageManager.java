@@ -101,6 +101,31 @@ public class StorageManager {
         } catch (Exception e) {
             System.err.println("[StorageManager] WAL 初始化失败: " + e.getMessage());
         }
+
+        // 检查是否需要 WAL 恢复
+        if (!walManager.isCleanShutdown()) {
+            System.out.println("[StorageManager] 检测到上次非正常关闭，回放 WAL 日志...");
+            java.util.List<String[]> records = walManager.replay();
+            for (String[] record : records) {
+                // record: [操作, 集合, key, value]
+                String operation = record[0];
+                String colName = record[1];
+                String key = record[2];
+                String value = record[3];
+
+                Collection col = collections.computeIfAbsent(colName, Collection::new);
+                switch (operation) {
+                    case "PUT", "UPDATE" -> {
+                        ValueWrapper vw = ValueWrapper.autoDetect(value);
+                        col.put(key, vw);
+                    }
+                    case "DELETE" -> col.delete(key);
+                }
+            }
+            System.out.println("[StorageManager] WAL 恢复完成，回放 " + records.size() + " 条记录");
+        }
+        // 删除标记文件，标记为"运行中"（非正常关闭状态）
+        walManager.initCleanFlag();
     }
 
     // ========== Collection 管理 ==========
@@ -210,11 +235,9 @@ public class StorageManager {
         ValueWrapper old = getCurrentCollection().put(key, value);
         // 3. 更新缓存（write-through：写穿透，同时更新缓存）
         cache.put(currentCollectionName + ":" + key, value);
-        // 4. 更新索引
+        // 4. 更新索引：对所有已建索的字段，用 value 的字符串值作为索引 key
         for (String field : indexManager.listIndexes()) {
-            if (field.equals(key)) {
-                indexManager.addToIndex(field, value.getValueAsString(), key);
-            }
+            indexManager.addToIndex(field, value.getValueAsString(), key);
         }
         return old;
     }

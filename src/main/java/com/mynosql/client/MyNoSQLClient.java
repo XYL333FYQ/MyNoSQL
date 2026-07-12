@@ -71,9 +71,6 @@ public class MyNoSQLClient implements AutoCloseable {
 
         out.println(command);
 
-        // 给服务器一点时间完成响应
-        try { Thread.sleep(50); } catch (InterruptedException ignored) {}
-
         // 读取响应：第一行 STATUS，后续行 DATA/MESSAGE，空行结束
         StringBuilder sb = new StringBuilder();
         String line;

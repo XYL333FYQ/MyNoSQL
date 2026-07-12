@@ -33,6 +33,9 @@ public class WALManager {
     /** WAL 日志文件路径 */
     private final String walFilePath;
 
+    /** 正常关闭标记文件路径 */
+    private final String cleanFlagPath;
+
     /** 日志写入流（追加模式） */
     private BufferedWriter writer;
 
@@ -45,15 +48,13 @@ public class WALManager {
     /** 日期格式化器 */
     private static final DateTimeFormatter FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
-    /** 标记服务器是否正常关闭（用于判断是否需要回放日志） */
-    private boolean cleanShutdown = false;
-
     /**
      * 构造方法
      * @param walFilePath WAL 日志文件路径
      */
     public WALManager(String walFilePath) {
         this.walFilePath = walFilePath;
+        this.cleanFlagPath = walFilePath.replace("wal.log", "clean.flag");
     }
 
     /**
@@ -192,14 +193,33 @@ public class WALManager {
 
     /**
      * 标记为正常关闭
-     * Server 正常退出时调用，下次启动就不需要回放日志
+     * Server 正常退出时调用，创建标记文件表示"已正常关闭"
      */
     public void markCleanShutdown() {
-        this.cleanShutdown = true;
+        try {
+            File flagFile = new File(cleanFlagPath);
+            flagFile.createNewFile();  // 创建标记文件
+        } catch (IOException e) {
+            System.err.println("[WAL] 创建关闭标记失败: " + e.getMessage());
+        }
     }
 
-    /** 判断上次是否正常关闭 */
-    public boolean isCleanShutdown() { return cleanShutdown; }
+    /** 判断上次是否正常关闭（标记文件存在 = 上次正常关闭） */
+    public boolean isCleanShutdown() {
+        return new File(cleanFlagPath).exists();
+    }
+
+    /**
+     * 初始化时删除正常关闭标记文件
+     * 表示"服务器正在运行，如果中途崩溃需要 WAL 恢复"
+     */
+    public void initCleanFlag() {
+        try {
+            Files.deleteIfExists(Path.of(cleanFlagPath));
+        } catch (IOException e) {
+            System.err.println("[WAL] 删除关闭标记失败: " + e.getMessage());
+        }
+    }
 
     /**
      * 关闭 WAL（释放文件资源）
