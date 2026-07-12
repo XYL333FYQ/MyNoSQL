@@ -348,20 +348,45 @@ public class DatabaseGUI extends JFrame {
         }
     }
 
-    /** 从响应中提取 DATA 部分 */
+    /**
+     * 从响应中提取完整 DATA 部分（支持多行续行）
+     * 协议格式：DATA:第一行 后续行可无前缀续行
+     */
     private String extractData(String response) {
+        StringBuilder sb = new StringBuilder();
+        boolean found = false;
         for (String line : response.split("\n")) {
-            if (line.startsWith("DATA:")) return line.substring(5);
+            if (line.startsWith("DATA:")) {
+                if (found) sb.append("\n");  // 多个 DATA 行之间换行
+                sb.append(line.substring(5));
+                found = true;
+            } else if (found && !line.startsWith("STATUS:") && !line.startsWith("MESSAGE:")) {
+                sb.append("\n").append(line);  // 无前缀的续行
+            } else if (found) {
+                break;  // 遇到下一个字段，停止
+            }
         }
-        return null;
+        return found ? sb.toString() : null;
     }
 
-    /** 从响应中提取 MESSAGE 部分 */
+    /**
+     * 从响应中提取完整 MESSAGE 部分（支持多行续行）
+     */
     private String extractMessage(String response) {
+        StringBuilder sb = new StringBuilder();
+        boolean found = false;
         for (String line : response.split("\n")) {
-            if (line.startsWith("MESSAGE:")) return line.substring(8);
+            if (line.startsWith("MESSAGE:")) {
+                if (found) sb.append("\n");
+                sb.append(line.substring(8));
+                found = true;
+            } else if (found && !line.startsWith("STATUS:") && !line.startsWith("DATA:")) {
+                sb.append("\n").append(line);
+            } else if (found) {
+                break;
+            }
         }
-        return null;
+        return found ? sb.toString() : null;
     }
 
     /**

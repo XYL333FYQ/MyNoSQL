@@ -181,7 +181,7 @@ public class FileManager {
      * GZIP 是一种常见的压缩格式（Linux 的 .gz 文件就是）。
      * Java 用 GZIPOutputStream 就能把数据压缩成 GZIP 格式。
      */
-    private void doRotate() {
+    private synchronized void doRotate() {
         try {
             // 生成归档文件名：data/mynosql.dat.20260712_153000
             String timestamp = java.time.LocalDateTime.now()
