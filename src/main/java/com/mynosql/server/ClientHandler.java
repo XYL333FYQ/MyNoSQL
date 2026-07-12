@@ -105,14 +105,18 @@ public class ClientHandler implements Runnable {
 
                 // 处理特殊标记
                 if ("EXIT".equals(result)) {
-                    out.println("STATUS:OK\nDATA:再见！");
+                    out.println("STATUS:OK");
+                    out.println("DATA:再见！");
+                    out.println();  // 空行标记响应结束
                     break;  // 退出循环，关闭连接
                 }
 
                 if ("SAVE_TRIGGER".equals(result)) {
                     // 手动保存命令：执行 FileManager.save()
                     fileManager.save(storageManager);
-                    out.println("STATUS:OK\nDATA:数据已保存到磁盘");
+                    out.println("STATUS:OK");
+                    out.println("DATA:数据已保存到磁盘");
+                    out.println();
                     continue;
                 }
 
@@ -122,16 +126,22 @@ public class ClientHandler implements Runnable {
                 }
 
                 // 构造响应并发送
+                // 【协议格式】
+                // STATUS:OK 或 STATUS:ERROR  （第一行，状态）
+                // DATA:xxx 或 MESSAGE:xxx     （第二行起，数据，可多行）
+                // 空行                        （响应结束标记）
                 if (result != null && !result.isEmpty()) {
-                    // 判断是成功还是错误（简单判断：以"错误"或"用法"开头就是错误）
                     if (result.startsWith("错误") || result.startsWith("用法") || result.startsWith("执行错误")) {
-                        out.println("STATUS:ERROR\nMESSAGE:" + result);
+                        out.println("STATUS:ERROR");
+                        out.println("MESSAGE:" + result);
                     } else {
-                        out.println("STATUS:OK\nDATA:" + result);
+                        out.println("STATUS:OK");
+                        out.println("DATA:" + result);
                     }
                 } else {
                     out.println("STATUS:OK");
                 }
+                out.println();  // 空行标记响应结束
             }
 
         } catch (IOException e) {

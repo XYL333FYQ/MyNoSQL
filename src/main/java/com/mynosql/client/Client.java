@@ -74,17 +74,14 @@ public class Client {
             // 给服务器一点时间完成响应
             try { Thread.sleep(50); } catch (InterruptedException ignored) {}
 
-            // 读取响应（多行）：STATUS 行始终是最后一行
-            // 在遇到 STATUS 行之前的所有行都是 DATA 内容
+            // 【新协议格式】
+            // 第一行：STATUS:OK 或 STATUS:ERROR
+            // 后续行：DATA:xxx 或 MESSAGE:xxx（可多行）
+            // 空行：响应结束
             StringBuilder responseBuilder = new StringBuilder();
             String line;
             while ((line = in.readLine()) != null) {
-                if (line.startsWith("STATUS:")) {
-                    // STATUS 行：标记响应结束，保存状态并退出
-                    responseBuilder.insert(0, line + "\n");
-                    break;
-                }
-                // 非 STATUS 行：属于 DATA/MESSAGE 内容，追加到末尾
+                if (line.isEmpty()) break;  // 空行 = 响应结束
                 responseBuilder.append(line).append("\n");
             }
 

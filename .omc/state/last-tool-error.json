@@ -1,7 +1,7 @@
 {
   "tool_name": "Bash",
-  "tool_input_preview": "{\"command\":\"cd \\\"C:/Users/ss/Documents/桌面图标/编程/java/NoSQL\\\" && javac -encoding UTF-8 -d out $(find src/main/java -name \\\"*.java\\\") 2>&1\",\"description\":\"Compile all Java source files (retry)\"}",
-  "error": "Exit code 1\nsrc\\main\\java\\com\\mynosql\\client\\MyNoSQLClient.java:81: ����: δ������쳣����InterruptedException; ���������в���������Ա��׳�\r\n                Thread.sleep(10);\r\n                            ^\r\n1 ������",
-  "timestamp": "2026-07-12T08:38:28.594Z",
+  "tool_input_preview": "{\"command\":\"cd \\\"C:/Users/ss/Documents/桌面图标/编程/java/NoSQL\\\" && rm -rf out && mkdir -p out && javac -encoding UTF-8 -d out $(find src/main/java -name \\\"*.java\\\") 2>&1 && echo \\\"编译成功\\\"\",\"description\":\"R...",
+  "error": "Exit code 1\nsrc\\main\\java\\com\\mynosql\\client\\Client.java:107: ����: δ������ ��Ԥ�����ܣ�Ĭ������½��á�\r\n    public void run() {\r\n           ^\r\n  ����ʹ�� --enable-preview ������ δ�����ࣩ\r\nsrc\\main\\java\\com\\mynosql\\client\\Client.java:245: ����: ��Ҫ class��interface��enum �� record\r\n}\r\n^\r\nsrc\\main\\java\\com\\mynosql\\client\\Client.java:1: ����: δ�����಻Ӧ�г��������\r\npackage com.mynosql.client;\r\n^\r\n3 ������",
+  "timestamp": "2026-07-12T09:04:10.997Z",
   "retry_count": 2
 }

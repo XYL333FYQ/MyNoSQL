@@ -281,14 +281,11 @@ public class DatabaseGUI extends JFrame {
             out.println(command);
             // 给服务器一点时间完成响应
             try { Thread.sleep(50); } catch (InterruptedException ignored) {}
-            // 读取响应：STATUS 行始终是最后一行，之前的都是 DATA 内容
+            // 读取响应：第一行 STATUS，后续行 DATA/MESSAGE，空行结束
             StringBuilder sb = new StringBuilder();
             String line;
             while ((line = in.readLine()) != null) {
-                if (line.startsWith("STATUS:")) {
-                    sb.insert(0, line + "\n");
-                    break;
-                }
+                if (line.isEmpty()) break;
                 sb.append(line).append("\n");
             }
             return sb.toString().trim();

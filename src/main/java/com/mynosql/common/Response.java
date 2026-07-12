@@ -78,17 +78,34 @@ public class Response implements Serializable {
     /**
      * 从协议字符串解析 Response
      * Client 收到数据后用这个方法还原成 Response 对象
+     *
+     * 协议格式：
+     *   STATUS:OK           ← 状态行
+     *   DATA:第一行内容      ← 数据行（可多行）
+     *   续行内容             ← 没有前缀的行追加到上一个字段
+     *   MESSAGE:错误信息     ← 错误信息（可多行）
      */
     public static Response fromProtocolString(String protocol) {
         Response r = new Response();
         String[] lines = protocol.split("\n");
+        String lastField = null;  // 记录上一个字段类型，用于处理多行内容
         for (String line : lines) {
             if (line.startsWith("STATUS:")) {
                 r.status = Status.valueOf(line.substring(7));
+                lastField = "STATUS";
             } else if (line.startsWith("DATA:")) {
                 r.data = line.substring(5);
+                lastField = "DATA";
             } else if (line.startsWith("MESSAGE:")) {
                 r.message = line.substring(8);
+                lastField = "MESSAGE";
+            } else if (lastField != null) {
+                // 没有前缀的行：属于上一个字段的续行（多行数据支持）
+                switch (lastField) {
+                    case "DATA" -> r.data = r.data + "\n" + line;
+                    case "MESSAGE" -> r.message = r.message + "\n" + line;
+                    // STATUS 不会有续行，忽略
+                }
             }
         }
         return r;
