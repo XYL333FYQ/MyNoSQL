@@ -78,7 +78,7 @@ public class MyNoSQLClient implements AutoCloseable {
             sb.append(line).append("\n");
             // STATUS 行后可能还有 DATA/MESSAGE
             if (line.startsWith("STATUS:")) {
-                Thread.sleep(10);
+                try { Thread.sleep(10); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); }
                 if (!in.ready()) break;
             } else {
                 break;

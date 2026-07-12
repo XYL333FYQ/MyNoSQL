@@ -1,4 +1,4 @@
-package com.mynosql.storage;
+package com.mynosql.common;
 
 import com.mynosql.common.Storage;
 import com.mynosql.common.ValueWrapper;
