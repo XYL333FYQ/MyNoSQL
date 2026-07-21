@@ -15,19 +15,12 @@
 
     <!-- 属性配置 -->
     <properties>
-        <maven.compiler.source>21</maven.compiler.source>
-        <maven.compiler.target>21</maven.compiler.target>
+        <maven.compiler.release>17</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     </properties>
 
-    <!-- 依赖：仅引入 Gson 用于 JSON 显示，核心功能全部手写 -->
+    <!-- 运行时零第三方依赖；JUnit 只用于开发阶段单元测试。 -->
     <dependencies>
-        <dependency>
-            <groupId>com.google.code.gson</groupId>
-            <artifactId>gson</artifactId>
-            <version>2.11.0</version>
-        </dependency>
-
         <!-- JUnit 5 用于单元测试 -->
         <dependency>
             <groupId>org.junit.jupiter</groupId>
@@ -46,8 +39,7 @@
                 <artifactId>maven-compiler-plugin</artifactId>
                 <version>3.13.0</version>
                 <configuration>
-                    <source>21</source>
-                    <target>21</target>
+                    <release>17</release>
                     <encoding>UTF-8</encoding>
                 </configuration>
             </plugin>

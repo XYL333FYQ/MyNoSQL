@@ -4,6 +4,7 @@ import com.mynosql.common.Config;
 
 import java.io.*;
 import java.net.Socket;
+import java.net.InetSocketAddress;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
@@ -35,10 +36,9 @@ public class ReplicationManager {
     /**
      * 线程池：用于并发向多个 Slave 发送复制命令
      * 【知识点：ExecutorService 线程池】
-     * newFixedThreadPool(2) 创建固定大小为 2 的线程池。
-     * 比每次 new Thread 更高效，线程可以复用。
+     * 单线程执行器既保持异步，又保证同一批写操作按提交顺序复制。
      */
-    private final ExecutorService replicationPool = Executors.newFixedThreadPool(2);
+    private final ExecutorService replicationPool = Executors.newSingleThreadExecutor();
 
     /**
      * 添加 Slave 节点
@@ -67,12 +67,13 @@ public class ReplicationManager {
      *
      * @param command 原始命令字符串（如 "put name 张三"）
      */
-    public void replicateToSlaves(String command) {
+    public void replicateToSlaves(String collection, String command) {
         if (slaves.isEmpty()) return;  // 没有配置 Slave，跳过
 
         // 遍历所有 Slave，用线程池异步发送
         for (String[] slave : slaves) {
-            replicationPool.submit(() -> sendToSlave(slave[0], Integer.parseInt(slave[1]), command));
+            replicationPool.submit(() -> sendToSlave(
+                    slave[0], Integer.parseInt(slave[1]), collection, command));
         }
     }
 
@@ -84,14 +85,22 @@ public class ReplicationManager {
      * 2. 通过 PrintWriter 发送命令
      * 3. 关闭连接
      */
-    private void sendToSlave(String host, int port, String command) {
-        try (Socket socket = new Socket(host, port);
+    private void sendToSlave(String host, int port, String collection, String command) {
+        try (Socket socket = new Socket()) {
+            socket.connect(new InetSocketAddress(host, port), Config.REPLICATION_TIMEOUT);
+            socket.setSoTimeout(Config.REPLICATION_TIMEOUT);
+            try (BufferedReader in = new BufferedReader(
+                         new InputStreamReader(socket.getInputStream(), "UTF-8"));
              PrintWriter out = new PrintWriter(
                      new OutputStreamWriter(socket.getOutputStream(), "UTF-8"), true)) {
 
-            // 发送复制标记 + 原始命令
-            // Slave 收到 REPLICATE: 开头的命令，知道这是来自 Master 的复制命令
-            out.println("REPLICATE:" + command);
+                // 每次复制连接都携带 Collection 上下文，避免写入 Slave 的 default。
+                out.println("REPLICATE:" + collection + "\t" + command);
+                String status = in.readLine();
+                if (!"STATUS:OK".equals(status)) {
+                    throw new IOException("Slave 返回异常: " + status);
+                }
+            }
 
         } catch (IOException e) {
             System.err.println("[复制] 发送到 Slave " + host + ":" + port + " 失败: " + e.getMessage());

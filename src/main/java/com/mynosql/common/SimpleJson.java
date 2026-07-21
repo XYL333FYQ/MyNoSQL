@@ -39,6 +39,11 @@ public class SimpleJson {
             return sb.toString();
         }
 
+        // Set 使用 JSON 数组表示，LinkedHashSet 可保持稳定的展示顺序。
+        if (obj instanceof java.util.Set<?> set) {
+            return toJson(new java.util.ArrayList<>(set));
+        }
+
         // Map：遍历每个 entry，key 用引号，value 递归序列化，外面套花括号
         if (obj instanceof java.util.Map<?, ?> map) {
             StringBuilder sb = new StringBuilder("{");

@@ -75,7 +75,7 @@ public class LRUCache {
      * @param key 键
      * @return 缓存中的值，不存在返回 null
      */
-    public ValueWrapper get(String key) {
+    public synchronized ValueWrapper get(String key) {
         ValueWrapper value = cache.get(key);
         if (value != null) {
             hitCount++;   // 命中！
@@ -89,7 +89,7 @@ public class LRUCache {
      * 向缓存写入数据（write-through 策略的"写缓存"部分）
      * 如果 key 已存在则更新，不存在则新增
      */
-    public void put(String key, ValueWrapper value) {
+    public synchronized void put(String key, ValueWrapper value) {
         cache.put(key, value);
     }
 
@@ -97,14 +97,19 @@ public class LRUCache {
      * 从缓存删除数据
      * 写操作（delete）时需要同步删除缓存中的对应项
      */
-    public void remove(String key) {
+    public synchronized void remove(String key) {
         cache.remove(key);
+    }
+
+    /** 删除某个 Collection 对应的全部缓存项。 */
+    public synchronized void removeByPrefix(String prefix) {
+        cache.keySet().removeIf(key -> key.startsWith(prefix));
     }
 
     /**
      * 清空缓存
      */
-    public void clear() {
+    public synchronized void clear() {
         cache.clear();
         hitCount = 0;
         missCount = 0;
@@ -115,28 +120,28 @@ public class LRUCache {
      * 命中率 = 命中次数 / (命中次数 + 未命中次数)
      * @return 命中率百分比（0.0 ~ 100.0）
      */
-    public double getHitRate() {
+    public synchronized double getHitRate() {
         long total = hitCount + missCount;
         if (total == 0) return 0.0;
         return (double) hitCount / total * 100.0;
     }
 
     /** 获取当前缓存中的条目数 */
-    public int size() { return cache.size(); }
+    public synchronized int size() { return cache.size(); }
 
     /** 获取缓存容量 */
     public int getCapacity() { return capacity; }
 
     /** 获取命中次数 */
-    public long getHitCount() { return hitCount; }
+    public synchronized long getHitCount() { return hitCount; }
 
     /** 获取未命中次数 */
-    public long getMissCount() { return missCount; }
+    public synchronized long getMissCount() { return missCount; }
 
     /**
      * 返回缓存统计信息的字符串（cacheStats 命令用）
      */
-    public String getStats() {
+    public synchronized String getStats() {
         return String.format(
             "缓存容量: %d | 当前条目: %d | 命中: %d | 未命中: %d | 命中率: %.2f%%",
             capacity, cache.size(), hitCount, missCount, getHitRate()

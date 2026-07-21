@@ -107,6 +107,9 @@ public class CommandParser {
                 }
             }
 
+            // putTyped <key> <type> <value可能有空格>
+            case PUT_TYPED -> argStr.split("\\s+", 3);
+
             // batchPut/batchUpdate: key-value 成对 → 按空格全分割
             case BATCH_PUT, BATCH_UPDATE -> argStr.split("\\s+");
 
@@ -117,7 +120,7 @@ public class CommandParser {
             case PUT_MAP -> argStr.split("\\s+", 3);
 
             // putL <key> <element> → 按空格最多分2段
-            case PUT_LIST -> argStr.split("\\s+", 2);
+            case PUT_LIST, PUT_SET -> argStr.split("\\s+", 2);
 
             // 其他命令：按空格正常分割
             default -> argStr.split("\\s+");

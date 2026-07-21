@@ -15,8 +15,8 @@ import java.util.concurrent.ConcurrentHashMap;
  * - key = 索引字段名（比如 "name"）
  * - value = 一个 Set，里面存了所有包含这个字段的 key
  *
- * 举例：有数据 {"user1": {"name":"张三"}, "user2": {"name":"李四"}, "user3": {"name":"张三"}}
- * 创建 "name" 索引后：
+ * 当前版本实现完整 value 的等值索引。举例：user1 和 user3 的 value 都是“张三”，
+ * 创建 "value" 索引后：
  *   index["张三"] = {"user1", "user3"}
  *   index["李四"] = {"user2"}
  *
@@ -36,7 +36,7 @@ public class IndexManager {
 
     /**
      * 创建索引
-     * @param field 要建索引的字段名（在 KV 系统中就是 key 名的模式）
+     * @param field 索引名称（验收演示使用 value）
      * @return 创建成功返回 true，已存在返回 false
      */
     public boolean createIndex(String field) {

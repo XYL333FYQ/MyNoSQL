@@ -13,11 +13,13 @@ public enum CommandType {
 
     // === 基本 CRUD ===
     PUT("put", "存入数据: put <key> <value>"),
+    PUT_TYPED("putTyped", "按指定类型存入: putTyped <key> <type> <value>"),
     GET("get", "获取数据: get <key>"),
     DELETE("delete", "删除数据: delete <key>"),
     UPDATE("update", "更新数据: update <key> <newValue>"),
     KEYS("keys", "列出所有 key"),
     EXISTS("exists", "判断 key 是否存在: exists <key>"),
+    SCAN("scan", "列出当前集合的全部键值和类型"),
 
     // === Collection 操作 ===
     CREATE_COLLECTION("createCollection", "创建集合: createCollection <name>"),
@@ -32,12 +34,14 @@ public enum CommandType {
 
     // === 复杂类型 ===
     PUT_LIST("putL", "List 追加元素: putL <key> <element>"),
+    PUT_SET("putS", "Set 添加元素: putS <key> <element>"),
     PUT_MAP("putM", "Map 添加键值对: putM <key> <mapKey> <mapValue>"),
 
     // === 索引 ===
     CREATE_INDEX("createIndex", "创建索引: createIndex <key>"),
     DROP_INDEX("dropIndex", "删除索引: dropIndex <key>"),
     FIND_BY_INDEX("findByIndex", "按索引查询: findByIndex <key> <value>"),
+    LIST_INDEXES("listIndexes", "列出当前集合的索引"),
 
     // === 缓存 ===
     CACHE_STATS("cacheStats", "查看缓存统计"),
@@ -46,6 +50,7 @@ public enum CommandType {
     // === 持久化 ===
     SAVE("save", "手动保存到磁盘"),
     CHECKPOINT("checkpoint", "WAL 检查点（刷盘 + 清日志）"),
+    ROTATE("rotate", "立即归档并压缩数据快照"),
     INFO("info", "显示数据库信息"),
 
     // === 系统 ===

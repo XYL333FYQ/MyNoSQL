@@ -36,11 +36,29 @@ public class ClusterConfig {
     public void loadFromFile(String filePath) {
         File file = new File(filePath);
         if (!file.exists()) {
-            System.out.println("[ClusterConfig] 配置文件不存在: " + filePath + "，使用默认配置");
+            try (InputStream resource = ClusterConfig.class.getClassLoader()
+                    .getResourceAsStream(filePath)) {
+                if (resource == null) {
+                    System.out.println("[ClusterConfig] 配置文件不存在: " + filePath + "，使用单机配置");
+                    return;
+                }
+                load(resource, "classpath:" + filePath);
+            } catch (IOException e) {
+                System.err.println("[ClusterConfig] 关闭配置流失败: " + e.getMessage());
+            }
             return;
         }
 
-        try (BufferedReader reader = new BufferedReader(new InputStreamReader(new FileInputStream(file), "UTF-8"))) {
+        try (InputStream input = new FileInputStream(file)) {
+            load(input, file.getAbsolutePath());
+        } catch (IOException e) {
+            System.err.println("[ClusterConfig] 读取配置失败: " + e.getMessage());
+        }
+    }
+
+    private void load(InputStream input, String source) {
+        slaves.clear();
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(input, "UTF-8"))) {
             String line;
             while ((line = reader.readLine()) != null) {
                 line = line.trim();
@@ -62,8 +80,8 @@ public class ClusterConfig {
                     }
                 }
             }
-            System.out.println("[ClusterConfig] 加载配置: Master=" + masterAddress +
-                    ", Slave 数量=" + slaves.size());
+            System.out.println("[ClusterConfig] 加载配置 " + source + ": Master=" + masterAddress
+                    + ", Slave 数量=" + slaves.size());
         } catch (IOException e) {
             System.err.println("[ClusterConfig] 读取配置失败: " + e.getMessage());
         }

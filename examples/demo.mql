@@ -1,0 +1,22 @@
+# MyNoSQL 单机验收演示脚本
+createCollection students
+use students
+putTyped student001 STRING ZhangSan
+put age 20
+put score 92.5
+put active true
+putL courses Java
+putL courses NoSQL
+putS skills Java
+putS skills Java
+putS skills Git
+putM profile city Shanghai
+putM profile major ComputerScience
+batchPut exam1 86 exam2 91 exam3 88
+createIndex value
+findByIndex value 20
+scan
+cacheStats
+save
+checkpoint
+info

@@ -4,6 +4,7 @@ import com.mynosql.common.Response;
 
 import java.io.*;
 import java.net.Socket;
+import java.util.Map;
 
 /**
  * MyNoSQLClient —— Java API 客户端（Jar 包接口）
@@ -66,7 +67,7 @@ public class MyNoSQLClient implements AutoCloseable {
     /**
      * 发送命令并获取响应文本
      */
-    private String sendCommand(String command) throws IOException {
+    public String execute(String command) throws IOException {
         if (!connected) throw new IOException("未连接到服务器");
 
         out.println(command);
@@ -95,7 +96,11 @@ public class MyNoSQLClient implements AutoCloseable {
      * @param value 值（自动转字符串）
      */
     public void put(String key, String value) throws IOException {
-        sendCommand("put " + key + " " + value);
+        execute("put " + token(key, "key") + " " + value);
+    }
+
+    public void putTyped(String key, String type, String value) throws IOException {
+        execute("putTyped " + token(key, "key") + " " + token(type, "type") + " " + value);
     }
 
     /**
@@ -104,7 +109,7 @@ public class MyNoSQLClient implements AutoCloseable {
      * @return 值的字符串形式，不存在返回 null
      */
     public String get(String key) throws IOException {
-        String result = sendCommand("get " + key);
+        String result = execute("get " + token(key, "key"));
         if (result == null || result.contains("不存在")) return null;
         // 解析 "key = value" 格式
         int eq = result.indexOf(" = ");
@@ -116,7 +121,7 @@ public class MyNoSQLClient implements AutoCloseable {
      * @return 是否删除成功
      */
     public boolean delete(String key) throws IOException {
-        String result = sendCommand("delete " + key);
+        String result = execute("delete " + token(key, "key"));
         return result != null && !result.contains("不存在");
     }
 
@@ -124,7 +129,7 @@ public class MyNoSQLClient implements AutoCloseable {
      * 更新数据
      */
     public boolean update(String key, String newValue) throws IOException {
-        String result = sendCommand("update " + key + " " + newValue);
+        String result = execute("update " + token(key, "key") + " " + newValue);
         return result != null && !result.contains("不存在");
     }
 
@@ -132,7 +137,7 @@ public class MyNoSQLClient implements AutoCloseable {
      * 判断 key 是否存在
      */
     public boolean exists(String key) throws IOException {
-        String result = sendCommand("exists " + key);
+        String result = execute("exists " + token(key, "key"));
         return result != null && result.startsWith("true");
     }
 
@@ -140,21 +145,81 @@ public class MyNoSQLClient implements AutoCloseable {
      * 创建集合
      */
     public void createCollection(String name) throws IOException {
-        sendCommand("createCollection " + name);
+        execute("createCollection " + token(name, "collection"));
     }
 
     /**
      * 切换集合
      */
     public void use(String collectionName) throws IOException {
-        sendCommand("use " + collectionName);
+        execute("use " + token(collectionName, "collection"));
     }
 
     /**
      * 获取数据库信息
      */
     public String info() throws IOException {
-        return sendCommand("info");
+        return execute("info");
+    }
+
+    public void dropCollection(String name) throws IOException {
+        execute("dropCollection " + token(name, "collection"));
+    }
+
+    public String showCollections() throws IOException {
+        return execute("showCollections");
+    }
+
+    public String scan() throws IOException {
+        return execute("scan");
+    }
+
+    public void addToList(String key, String element) throws IOException {
+        execute("putL " + token(key, "key") + " " + element);
+    }
+
+    public void addToSet(String key, String element) throws IOException {
+        execute("putS " + token(key, "key") + " " + element);
+    }
+
+    public void putMapEntry(String key, String mapKey, String mapValue) throws IOException {
+        execute("putM " + token(key, "key") + " " + token(mapKey, "mapKey") + " " + mapValue);
+    }
+
+    public void batchPut(Map<String, ?> values) throws IOException {
+        StringBuilder command = new StringBuilder("batchPut");
+        for (Map.Entry<String, ?> entry : values.entrySet()) {
+            command.append(' ').append(token(entry.getKey(), "key"))
+                    .append(' ').append(String.valueOf(entry.getValue()));
+        }
+        execute(command.toString());
+    }
+
+    public void createValueIndex(String name) throws IOException {
+        execute("createIndex " + token(name, "index"));
+    }
+
+    public String findByIndex(String name, String value) throws IOException {
+        return execute("findByIndex " + token(name, "index") + " " + value);
+    }
+
+    public String cacheStats() throws IOException {
+        return execute("cacheStats");
+    }
+
+    public void save() throws IOException {
+        execute("save");
+    }
+
+    public void checkpoint() throws IOException {
+        execute("checkpoint");
+    }
+
+    private String token(String value, String label) {
+        if (value == null || value.isBlank() || value.matches(".*\\s+.*")) {
+            throw new IllegalArgumentException(label + " 不能为空或包含空白字符");
+        }
+        return value;
     }
 
     /**
@@ -165,7 +230,7 @@ public class MyNoSQLClient implements AutoCloseable {
     public void close() {
         try {
             if (connected) {
-                sendCommand("exit");
+                execute("exit");
             }
         } catch (IOException ignored) {}
         try {

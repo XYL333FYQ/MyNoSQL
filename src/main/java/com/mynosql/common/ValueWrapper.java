@@ -7,7 +7,7 @@ import java.io.Serializable;
  *
  * 【设计模式：封装】
  * 不直接用 Object 存储值，而是用 ValueWrapper 统一封装。
- * 这样可以在一个类里处理 String/Integer/Long/Double/Boolean/List/Map 等多种类型，
+ * 这样可以在一个类里处理 String/Integer/Long/Double/Boolean/List/Set/Map 等多种类型，
  * 同时记录类型信息，取值时能正确还原。
  *
  * 【知识点：泛型 + 序列化】
@@ -29,6 +29,7 @@ public class ValueWrapper implements Serializable {
         DOUBLE,     // 浮点数
         BOOLEAN,    // 布尔值
         LIST,       // 列表（用 java.util.ArrayList 存储）
+        SET,        // 集合（用 java.util.LinkedHashSet 存储）
         MAP         // 映射（用 java.util.HashMap 存储）
     }
 
@@ -68,6 +69,7 @@ public class ValueWrapper implements Serializable {
         if (value instanceof Double)  return ValueType.DOUBLE;
         if (value instanceof Boolean) return ValueType.BOOLEAN;
         if (value instanceof java.util.List) return ValueType.LIST;
+        if (value instanceof java.util.Set)  return ValueType.SET;
         if (value instanceof java.util.Map)  return ValueType.MAP;
         // 默认当字符串处理
         return ValueType.STRING;
@@ -87,7 +89,7 @@ public class ValueWrapper implements Serializable {
      */
     public String getValueAsString() {
         if (value == null) return "null";
-        if (type == ValueType.LIST || type == ValueType.MAP) {
+        if (type == ValueType.LIST || type == ValueType.SET || type == ValueType.MAP) {
             return SimpleJson.toJson(value);  // 用我们自己的 JSON 工具
         }
         return value.toString();
@@ -122,12 +124,22 @@ public class ValueWrapper implements Serializable {
             }
             case LONG    -> new ValueWrapper(Long.parseLong(rawValue), ValueType.LONG);
             case DOUBLE  -> new ValueWrapper(Double.parseDouble(rawValue), ValueType.DOUBLE);
-            case BOOLEAN -> new ValueWrapper(Boolean.parseBoolean(rawValue), ValueType.BOOLEAN);
+            case BOOLEAN -> {
+                if (!"true".equalsIgnoreCase(rawValue) && !"false".equalsIgnoreCase(rawValue)) {
+                    throw new IllegalArgumentException("Boolean 只能是 true 或 false");
+                }
+                yield new ValueWrapper(Boolean.parseBoolean(rawValue), ValueType.BOOLEAN);
+            }
             case LIST    -> {
                 // 创建一个新 List，把原始值作为第一个元素
                 java.util.List<String> list = new java.util.ArrayList<>();
                 list.add(rawValue);
                 yield new ValueWrapper(list, ValueType.LIST);
+            }
+            case SET -> {
+                java.util.Set<String> set = new java.util.LinkedHashSet<>();
+                set.add(rawValue);
+                yield new ValueWrapper(set, ValueType.SET);
             }
             case MAP -> {
                 // 创建一个新 Map
@@ -152,6 +164,16 @@ public class ValueWrapper implements Serializable {
             java.util.List<String> fallback = new java.util.ArrayList<>();
             fallback.add(rawValue);
             return new ValueWrapper(fallback, ValueType.LIST);
+        }
+        if (type == ValueType.SET) {
+            Object parsed = SimpleJson.fromJson(rawValue);
+            java.util.Set<Object> set = new java.util.LinkedHashSet<>();
+            if (parsed instanceof java.util.List<?> list) {
+                set.addAll(list);
+            } else if (parsed != null) {
+                set.add(parsed);
+            }
+            return new ValueWrapper(set, ValueType.SET);
         }
         if (type == ValueType.MAP) {
             Object parsed = SimpleJson.fromJson(rawValue);

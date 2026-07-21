@@ -4,9 +4,11 @@ import com.mynosql.common.Config;
 
 import java.io.*;
 import java.nio.file.*;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.List;
 import java.util.concurrent.locks.ReentrantLock;
 
@@ -22,8 +24,8 @@ import java.util.concurrent.locks.ReentrantLock;
  * 就像银行记账：先写流水账，再改余额。万一系统挂了，重放流水就能恢复。
  *
  * 【日志格式】
- * [2026-07-12 15:30:00] [PUT] [default] [name] [张三]
- * [2026-07-12 15:30:01] [DELETE] [default] [name] [-]
+ * V2 使用制表符分隔固定字段，并用 Base64 编码用户输入，避免空格、方括号
+ * 或中文破坏日志解析；读取时仍兼容早期文本格式。
  *
  * 【知识点：BufferedWriter、文件追加写入、异常恢复】
  * 课堂没教 WAL，算创新点。
@@ -81,26 +83,31 @@ public class WALManager {
      * @param operation 操作类型（PUT/UPDATE/DELETE）
      * @param collection 集合名
      * @param key 数据键
+     * @param type 数据类型（DELETE 时为 null）
      * @param value 数据值（DELETE 时为 null）
      */
-    public void writeLog(String operation, String collection, String key, String value) {
+    public boolean writeLog(String operation, String collection, String key,
+                            String type, String value) {
         writeLock.lock();
         try {
-            if (writer == null) return;
+            if (writer == null) return false;
 
-            // 组装日志行：[时间] [操作] [集合] [key] [value]
+            // V2 使用 Base64 保存用户字段，避免空格、方括号和换行破坏日志结构。
             String timestamp = LocalDateTime.now().format(FORMATTER);
-            String valueStr = (value != null) ? value : "-";
-
-            String logLine = String.format("[%s] [%s] [%s] [%s] [%s]",
-                    timestamp, operation, collection, key, valueStr);
+            String logLine = String.join("\t",
+                    "V2", timestamp, operation,
+                    encode(collection), encode(key),
+                    type == null ? "-" : type,
+                    encode(value));
 
             writer.write(logLine);
             writer.newLine();
             writer.flush();  // 立即刷盘，确保日志不丢
+            return true;
 
         } catch (IOException e) {
             System.err.println("[WAL] 写日志失败: " + e.getMessage());
+            return false;
         } finally {
             writeLock.unlock();
         }
@@ -110,7 +117,7 @@ public class WALManager {
      * 回放 WAL 日志
      * Server 启动时，如果上次不是正常关闭的，就需要回放日志恢复数据。
      *
-     * @return 日志记录列表，每条记录是 [操作, 集合, key, value]
+     * @return 日志记录列表，每条记录是 [操作, 集合, key, 类型, value]
      */
     public List<String[]> replay() {
         List<String[]> records = new ArrayList<>();
@@ -145,6 +152,16 @@ public class WALManager {
      */
     private String[] parseLogLine(String line) {
         try {
+            if (line.startsWith("V2\t")) {
+                String[] parts = line.split("\t", -1);
+                if (parts.length != 7) return null;
+                String operation = parts[2];
+                String type = "-".equals(parts[5]) ? null : parts[5];
+                String value = "DELETE".equals(operation) ? null : decode(parts[6]);
+                return new String[]{operation, decode(parts[3]), decode(parts[4]), type, value};
+            }
+
+            // 兼容项目早期生成的 [时间] [操作] ... 文本日志。
             // 格式：[时间] [操作] [集合] [key] [value]
             // 用 ] 分割后取各字段
             String[] parts = line.split("\\] \\[");
@@ -157,10 +174,19 @@ public class WALManager {
 
             if ("-".equals(value)) value = null;  // DELETE 操作的 value 是 -
 
-            return new String[]{operation, collection, key, value};
+            return new String[]{operation, collection, key, null, value};
         } catch (Exception e) {
             return null;  // 解析失败，跳过这一行
         }
+    }
+
+    private String encode(String value) {
+        if (value == null) return "";
+        return Base64.getEncoder().encodeToString(value.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private String decode(String value) {
+        return new String(Base64.getDecoder().decode(value), StandardCharsets.UTF_8);
     }
 
     /**
@@ -168,7 +194,7 @@ public class WALManager {
      * 用户执行 checkpoint 命令时调用——先把内存数据刷盘，再清空日志。
      * 因为数据已经落盘了，旧日志就没用了。
      */
-    public void checkpoint() {
+    public boolean checkpoint() {
         writeLock.lock();
         try {
             // 关闭当前 writer
@@ -184,8 +210,10 @@ public class WALManager {
             writer = new BufferedWriter(new OutputStreamWriter(
                     new FileOutputStream(walFilePath, true), "UTF-8"
             ));
+            return true;
         } catch (IOException e) {
             System.err.println("[WAL] checkpoint 失败: " + e.getMessage());
+            return false;
         } finally {
             writeLock.unlock();
         }

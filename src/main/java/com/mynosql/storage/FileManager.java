@@ -22,7 +22,7 @@ import java.util.zip.GZIPOutputStream;
  * 4. Rotate 用独立线程执行，不阻塞主线程
  *
  * 【知识点：文件 IO、序列化、GZIP 压缩、独立线程】
- * 使用 Java 序列化（ObjectOutputStream/ObjectInputStream）实现数据持久化。
+ * 使用 DataOutputStream/DataInputStream 和显式字段格式实现数据持久化。
  * 课堂没教文件 Rotate 和压缩，算创新点。
  */
 public class FileManager {
@@ -52,19 +52,29 @@ public class FileManager {
      * 1. 先写集合数量（int）
      * 2. 对每个集合：写集合名 → 写数据条数 → 逐条写 key-value
      *
-     * 【知识点：ObjectOutputStream 序列化】
-     * ObjectOutputStream 可以把 Java 对象转成字节流写入文件。
-     * 但这里我们手动控制格式，更灵活。
+     * 【知识点：DataOutputStream 二进制 IO】
+     * 手动写入集合数、类型和键值，格式清晰且不依赖 Java 对象序列化。
      */
-    public synchronized void save(StorageManager manager) {
-        // 确保 data 目录存在
-        File dataDir = new File(Config.DATA_DIR);
-        if (!dataDir.exists()) {
-            dataDir.mkdirs();
-        }
+    public synchronized boolean save(StorageManager manager) {
+        return save(manager, true);
+    }
 
-        try (DataOutputStream dos = new DataOutputStream(
-                new BufferedOutputStream(new FileOutputStream(dataFilePath)))) {
+    private boolean save(StorageManager manager, boolean checkRotate) {
+        Path target = Path.of(dataFilePath);
+        Path parent = target.getParent();
+        try {
+            if (parent != null) {
+                Files.createDirectories(parent);
+            }
+        } catch (IOException e) {
+            System.err.println("[FileManager] 创建数据目录失败: " + e.getMessage());
+            return false;
+        }
+        Path temporary = target.resolveSibling(target.getFileName() + ".tmp");
+
+        try {
+            try (DataOutputStream dos = new DataOutputStream(
+                    new BufferedOutputStream(new FileOutputStream(temporary.toFile())))) {
 
             Map<String, Collection> collections = manager.getAllCollections();
 
@@ -89,15 +99,30 @@ public class FileManager {
                 }
             }
 
-            dos.flush();
-            System.out.println("[FileManager] 数据已保存到 " + dataFilePath);
+                dos.flush();
+            }
 
+            // 仅在临时文件已完整关闭后替换主快照，避免 Windows 上移动已打开文件失败。
+            try {
+                Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING,
+                        StandardCopyOption.ATOMIC_MOVE);
+            } catch (AtomicMoveNotSupportedException ignored) {
+                Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING);
+            }
+            System.out.println("[FileManager] 数据已保存到 " + dataFilePath);
         } catch (IOException e) {
+            try {
+                Files.deleteIfExists(temporary);
+            } catch (IOException ignored) {
+                // 保留原始异常；临时文件会在下次保存时被覆盖。
+            }
             System.err.println("[FileManager] 保存失败: " + e.getMessage());
+            return false;
         }
 
         // 保存后检查是否需要 Rotate
-        checkAndRotate();
+        if (checkRotate) checkAndRotate();
+        return true;
     }
 
     /**
@@ -144,7 +169,7 @@ public class FileManager {
         } catch (EOFException e) {
             // 文件读到末尾，正常结束
             System.out.println("[FileManager] 数据加载完成");
-        } catch (IOException e) {
+        } catch (IOException | RuntimeException e) {
             System.err.println("[FileManager] 加载失败: " + e.getMessage());
         }
     }
@@ -169,7 +194,7 @@ public class FileManager {
 
         // 用独立线程执行压缩，不阻塞主线程
         // 【知识点：Thread + Runnable】
-        Thread rotateThread = new Thread(this::doRotate, "RotateThread");
+        Thread rotateThread = new Thread(() -> doRotate(), "RotateThread");
         rotateThread.setDaemon(true);  // 设为守护线程，主程序退出时自动结束
         rotateThread.start();
     }
@@ -181,11 +206,11 @@ public class FileManager {
      * GZIP 是一种常见的压缩格式（Linux 的 .gz 文件就是）。
      * Java 用 GZIPOutputStream 就能把数据压缩成 GZIP 格式。
      */
-    private synchronized void doRotate() {
+    private synchronized boolean doRotate() {
         try {
             // 生成归档文件名：data/mynosql.dat.20260712_153000
             String timestamp = java.time.LocalDateTime.now()
-                    .format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss"));
+                    .format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss_SSS"));
             String archivePath = dataFilePath + "." + timestamp;
             String gzipPath = archivePath + ".gz";
 
@@ -206,14 +231,22 @@ public class FileManager {
             // 3. 删除未压缩的归档文件（只保留 .gz）
             Files.deleteIfExists(Path.of(archivePath));
 
-            // 不需要清空数据文件，下次 save() 会重新写入完整数据
+            // 这里保存的是当前完整快照而不是追加日志，归档后必须保留主文件；
+            // 否则服务在下一次 save 前重启时会丢失可加载的数据。
 
             long compressedSize = new File(gzipPath).length();
             System.out.println("[FileManager] Rotate 完成: " + gzipPath +
                     " (压缩后 " + (compressedSize / 1024) + "KB)");
+            return true;
 
         } catch (IOException e) {
             System.err.println("[FileManager] Rotate 失败: " + e.getMessage());
+            return false;
         }
+    }
+
+    /** 验收演示用：先确保快照存在，再立即归档压缩。 */
+    public synchronized boolean rotateNow(StorageManager manager) {
+        return save(manager, false) && doRotate();
     }
 }

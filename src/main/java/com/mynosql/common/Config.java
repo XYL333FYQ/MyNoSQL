@@ -24,14 +24,14 @@ public class Config implements Serializable {
 
     // ========== 存储配置 ==========
 
-    /** 数据文件目录 */
-    public static final String DATA_DIR = "data";
+    /** 数据文件目录，可通过 -Dmynosql.data.dir=... 覆盖。 */
+    public static final String DATA_DIR = System.getProperty("mynosql.data.dir", "data");
 
     /** 主数据文件名 */
-    public static final String DATA_FILE = "data/mynosql.dat";
+    public static final String DATA_FILE = DATA_DIR + "/mynosql.dat";
 
     /** WAL 日志文件路径 */
-    public static final String WAL_FILE = "data/wal.log";
+    public static final String WAL_FILE = DATA_DIR + "/wal.log";
 
     /** 默认集合名称 */
     public static final String DEFAULT_COLLECTION = "default";
@@ -44,7 +44,8 @@ public class Config implements Serializable {
     // ========== 文件 Rotate 配置 ==========
 
     /** 数据文件触发 Rotate 的大小阈值（10MB） */
-    public static final long ROTATE_THRESHOLD = 10 * 1024 * 1024;
+    public static final long ROTATE_THRESHOLD = Long.getLong(
+            "mynosql.rotate.threshold", 10L * 1024 * 1024);
 
     /** 压缩文件后缀 */
     public static final String GZIP_SUFFIX = ".gz";
@@ -52,7 +53,8 @@ public class Config implements Serializable {
     // ========== 集群配置 ==========
 
     /** 集群配置文件路径 */
-    public static final String CLUSTER_CONF = "cluster.conf";
+    public static final String CLUSTER_CONF = System.getProperty(
+            "mynosql.cluster.config", "cluster.conf");
 
     /** 复制超时时间（毫秒） */
     public static final int REPLICATION_TIMEOUT = 5000;

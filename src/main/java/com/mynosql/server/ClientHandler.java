@@ -3,6 +3,7 @@ package com.mynosql.server;
 import com.mynosql.cluster.ReplicationManager;
 import com.mynosql.command.CommandExecutor;
 import com.mynosql.command.CommandParser;
+import com.mynosql.command.RestDispatcher;
 import com.mynosql.common.CommandType;
 import com.mynosql.storage.FileManager;
 import com.mynosql.storage.StorageManager;
@@ -46,18 +47,25 @@ public class ClientHandler implements Runnable {
     /** 客户端地址（用于日志） */
     private final String clientAddress;
 
-    /** 是否为复制连接（来自 Slave 的连接，不是普通客户端） */
-    private boolean isReplicationSlave = false;
+    /** Slave 节点拒绝普通客户端直接写入。 */
+    private final boolean slaveNode;
 
     /**
      * 构造方法
      */
     public ClientHandler(Socket clientSocket, CommandExecutor executor,
                          FileManager fileManager, StorageManager storageManager) {
+        this(clientSocket, executor, fileManager, storageManager, false);
+    }
+
+    public ClientHandler(Socket clientSocket, CommandExecutor executor,
+                         FileManager fileManager, StorageManager storageManager,
+                         boolean slaveNode) {
         this.clientSocket = clientSocket;
         this.executor = executor;
         this.fileManager = fileManager;
         this.storageManager = storageManager;
+        this.slaveNode = slaveNode;
         this.clientAddress = clientSocket.getInetAddress().getHostAddress() + ":" + clientSocket.getPort();
     }
 
@@ -94,8 +102,37 @@ public class ClientHandler implements Runnable {
 
                 // 处理复制命令（来自 Master 的转发）
                 if (trimmed.startsWith("REPLICATE:")) {
-                    handleReplication(trimmed.substring(10));
-                    out.println("STATUS:OK\nDATA:REPLICATED");
+                    String replicationResult = handleReplication(trimmed.substring(10));
+                    out.println(replicationResult.startsWith("错误") ? "STATUS:ERROR" : "STATUS:OK");
+                    out.println(replicationResult.startsWith("错误")
+                            ? "MESSAGE:" + replicationResult : "DATA:REPLICATED");
+                    out.println();
+                    continue;
+                }
+
+                if (RestDispatcher.isRestRequest(trimmed)) {
+                    try {
+                        RestDispatcher.Request request = RestDispatcher.parse(trimmed);
+                        String switched = storageManager.useCollection(request.collection());
+                        if (switched.startsWith("错误")) {
+                            out.println("STATUS:ERROR");
+                            out.println("MESSAGE:" + switched);
+                            out.println();
+                            continue;
+                        }
+                        trimmed = request.command();
+                    } catch (IllegalArgumentException e) {
+                        out.println("STATUS:ERROR");
+                        out.println("MESSAGE:" + e.getMessage());
+                        out.println();
+                        continue;
+                    }
+                }
+
+                if (slaveNode && isWriteCommand(trimmed)) {
+                    out.println("STATUS:ERROR");
+                    out.println("MESSAGE:Slave 节点为只读备份，请连接 Master 写入");
+                    out.println();
                     continue;
                 }
 
@@ -113,16 +150,37 @@ public class ClientHandler implements Runnable {
 
                 if ("SAVE_TRIGGER".equals(result)) {
                     // 手动保存命令：执行 FileManager.save()
-                    fileManager.save(storageManager);
-                    out.println("STATUS:OK");
-                    out.println("DATA:数据已保存到磁盘");
+                    boolean saved = fileManager.save(storageManager);
+                    out.println(saved ? "STATUS:OK" : "STATUS:ERROR");
+                    out.println(saved ? "DATA:数据已保存到磁盘" : "MESSAGE:数据保存失败，WAL 日志已保留");
+                    out.println();
+                    continue;
+                }
+
+                if ("CHECKPOINT_TRIGGER".equals(result)) {
+                    boolean saved = fileManager.save(storageManager);
+                    boolean checkpointed = saved && storageManager.checkpoint();
+                    out.println(checkpointed ? "STATUS:OK" : "STATUS:ERROR");
+                    out.println(checkpointed ? "DATA:WAL checkpoint 完成"
+                            : "MESSAGE:checkpoint 失败：数据或 WAL 未安全落盘，日志已保留");
+                    out.println();
+                    continue;
+                }
+
+                if ("ROTATE_TRIGGER".equals(result)) {
+                    boolean rotated = fileManager.rotateNow(storageManager);
+                    out.println(rotated ? "STATUS:OK" : "STATUS:ERROR");
+                    out.println(rotated ? "DATA:数据快照已归档并使用 GZIP 压缩"
+                            : "MESSAGE:数据归档压缩失败，请查看服务器日志");
                     out.println();
                     continue;
                 }
 
                 // 写命令转发给 Slave（主从复制）
-                if (replicationManager != null && isWriteCommand(trimmed)) {
-                    replicationManager.replicateToSlaves(trimmed);
+                if (replicationManager != null && isWriteCommand(trimmed)
+                        && !isErrorResult(result)) {
+                    replicationManager.replicateToSlaves(
+                            storageManager.getCurrentCollectionName(), trimmed);
                 }
 
                 // 构造响应并发送
@@ -147,6 +205,7 @@ public class ClientHandler implements Runnable {
         } catch (IOException e) {
             System.err.println("[Server] 客户端连接异常 [" + clientAddress + "]: " + e.getMessage());
         } finally {
+            storageManager.clearSession();
             // 关闭连接
             try {
                 clientSocket.close();
@@ -159,10 +218,18 @@ public class ClientHandler implements Runnable {
      * 处理来自 Master 的复制命令
      * Slave 收到 REPLICATE:put name 张三 后，执行 put name 张三
      */
-    private void handleReplication(String command) {
+    private String handleReplication(String payload) {
+        String[] parts = payload.split("\t", 2);
+        if (parts.length != 2) return "错误：复制协议格式不正确";
+        String collection = parts[0];
+        String command = parts[1];
         System.out.println("[复制] 执行复制命令: " + command);
+        if (!storageManager.getCurrentCollectionName().equals(collection)
+                && storageManager.getCollection(collection) != null) {
+            storageManager.useCollection(collection);
+        }
         CommandParser.ParsedCommand parsed = CommandParser.parse(command);
-        executor.execute(parsed);
+        return executor.execute(parsed);
     }
 
     /**
@@ -172,10 +239,16 @@ public class ClientHandler implements Runnable {
     private boolean isWriteCommand(String command) {
         String cmd = command.trim().split("\\s+")[0].toLowerCase();
         return switch (cmd) {
-            case "put", "update", "delete",
+            case "put", "puttyped", "update", "delete",
                  "batchput", "batchupdate", "batchdelete",
-                 "putl", "putm" -> true;
+                 "putl", "puts", "putm", "createcollection", "dropcollection" -> true;
             default -> false;
         };
+    }
+
+    private boolean isErrorResult(String result) {
+        return result == null || result.startsWith("错误")
+                || result.startsWith("用法") || result.startsWith("执行错误")
+                || result.contains("不存在，请先用 put");
     }
 }

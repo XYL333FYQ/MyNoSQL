@@ -176,6 +176,20 @@ public class Client {
         close();
     }
 
+    /** 执行单条命令，便于 PowerShell/Shell 集成。 */
+    public int runSingle(String command) {
+        if (!connect()) return 1;
+        try {
+            Response response = sendCommand(command);
+            System.out.println(response.isOk()
+                    ? (response.getData() == null ? "OK" : response.getData())
+                    : "[错误] " + response.getMessage());
+            return response.isOk() ? 0 : 2;
+        } finally {
+            close();
+        }
+    }
+
     /** 关闭连接 */
     public void close() {
         try {
@@ -208,16 +222,28 @@ public class Client {
         String host = "localhost";
         int port = 9527;
         String scriptFile = null;
+        String singleCommand = null;
 
-        // 解析参数
-        if (args.length == 1) {
+        // 推荐参数：--host localhost --port 9527 --file demo.mql / --command "info"
+        for (int i = 0; i < args.length; i++) {
+            switch (args[i]) {
+                case "--host" -> { if (i + 1 < args.length) host = args[++i]; }
+                case "--port" -> { if (i + 1 < args.length) port = Integer.parseInt(args[++i]); }
+                case "--file" -> { if (i + 1 < args.length) scriptFile = args[++i]; }
+                case "--command" -> { if (i + 1 < args.length) singleCommand = args[++i]; }
+                default -> { }
+            }
+        }
+
+        // 兼容原来的位置参数。
+        if (args.length == 1 && !args[0].startsWith("--")) {
             // 一个参数：可能是脚本文件，也可能是 host
             if (new File(args[0]).exists()) {
                 scriptFile = args[0];
             } else {
                 host = args[0];
             }
-        } else if (args.length == 2) {
+        } else if (args.length == 2 && !args[0].startsWith("--")) {
             host = args[0];
             try {
                 port = Integer.parseInt(args[1]);
@@ -229,7 +255,9 @@ public class Client {
 
         Client client = new Client(host, port);
 
-        if (scriptFile != null) {
+        if (singleCommand != null) {
+            System.exit(client.runSingle(singleCommand));
+        } else if (scriptFile != null) {
             client.runScript(scriptFile);  // 脚本模式
         } else {
             client.run();  // 交互模式

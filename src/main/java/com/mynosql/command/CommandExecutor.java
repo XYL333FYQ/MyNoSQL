@@ -60,11 +60,13 @@ public class CommandExecutor {
             return switch (parsed.getType()) {
                 // === 基本 CRUD ===
                 case PUT           -> executePut(parsed);
+                case PUT_TYPED     -> executePutTyped(parsed);
                 case GET           -> executeGet(parsed);
                 case DELETE        -> executeDelete(parsed);
                 case UPDATE        -> executeUpdate(parsed);
                 case KEYS          -> executeKeys(parsed);
                 case EXISTS        -> executeExists(parsed);
+                case SCAN          -> executeScan(parsed);
 
                 // === Collection ===
                 case CREATE_COLLECTION -> executeCreateCollection(parsed);
@@ -79,12 +81,14 @@ public class CommandExecutor {
 
                 // === 复杂类型 ===
                 case PUT_LIST -> executePutList(parsed);
+                case PUT_SET  -> executePutSet(parsed);
                 case PUT_MAP  -> executePutMap(parsed);
 
                 // === 索引 ===
                 case CREATE_INDEX  -> executeCreateIndex(parsed);
                 case DROP_INDEX    -> executeDropIndex(parsed);
                 case FIND_BY_INDEX -> executeFindByIndex(parsed);
+                case LIST_INDEXES  -> manager.listIndexes();
 
                 // === 缓存 ===
                 case CACHE_STATS -> manager.getCacheStats();
@@ -92,7 +96,9 @@ public class CommandExecutor {
 
                 // === 持久化 ===
                 case SAVE       -> executeSave(parsed);
-                case CHECKPOINT -> manager.checkpoint();
+                // 网络层会先完成原子落盘，再清空 WAL，避免数据尚未写入就丢弃日志。
+                case CHECKPOINT -> "CHECKPOINT_TRIGGER";
+                case ROTATE     -> "ROTATE_TRIGGER";
                 case INFO       -> manager.getInfo();
 
                 // === 系统 ===
@@ -131,6 +137,32 @@ public class CommandExecutor {
                " (" + value.getType().name() + ")";
     }
 
+    @CommandInfo(name = "putTyped", usage = "putTyped <key> <type> <value>", description = "按指定类型存入")
+    private String executePutTyped(CommandParser.ParsedCommand parsed) {
+        if (parsed.getArgs().length < 3) {
+            return "用法: putTyped <key> <STRING|INTEGER|LONG|DOUBLE|BOOLEAN|LIST|SET|MAP> <value>";
+        }
+        String key = parsed.getArg(0);
+        ValueWrapper.ValueType type;
+        try {
+            type = ValueWrapper.ValueType.valueOf(parsed.getArg(1).toUpperCase());
+        } catch (IllegalArgumentException e) {
+            return "错误：不支持的数据类型 '" + parsed.getArg(1) + "'";
+        }
+        ValueWrapper value;
+        try {
+            value = type == ValueWrapper.ValueType.LIST
+                    || type == ValueWrapper.ValueType.SET
+                    || type == ValueWrapper.ValueType.MAP
+                    ? ValueWrapper.fromPersistedString(parsed.getArg(2), type)
+                    : ValueWrapper.fromString(parsed.getArg(2), type);
+        } catch (RuntimeException e) {
+            return "错误：值与 " + type + " 类型不匹配: " + e.getMessage();
+        }
+        manager.put(key, value);
+        return "OK: " + key + " = " + value.getValueAsString() + " (" + type + ")";
+    }
+
     /**
      * get <key> —— 获取数据
      * 先查缓存，缓存没有查内存
@@ -159,7 +191,7 @@ public class CommandExecutor {
         String key = parsed.getArg(0);
         ValueWrapper deleted = manager.delete(key);
         if (deleted == null) {
-            return "key '" + key + "' 不存在";
+            return "错误：key '" + key + "' 不存在";
         }
         return "已删除: " + key + " (原值: " + deleted.getValueAsString() + ")";
     }
@@ -177,7 +209,7 @@ public class CommandExecutor {
         ValueWrapper newValue = ValueWrapper.autoDetect(rawValue);
         ValueWrapper old = manager.update(key, newValue);
         if (old == null) {
-            return "key '" + key + "' 不存在，请先用 put 创建";
+            return "错误：key '" + key + "' 不存在，请先用 put 创建";
         }
         return "已更新: " + key + " = " + newValue.getValueAsString() +
                " (原值: " + old.getValueAsString() + ")";
@@ -209,6 +241,20 @@ public class CommandExecutor {
         }
         String key = parsed.getArg(0);
         return manager.exists(key) ? "true: key '" + key + "' 存在" : "false: key '" + key + "' 不存在";
+    }
+
+    /** scan —— 一次返回全部记录，GUI 不需要为每个 key 单独发一次 get。 */
+    @CommandInfo(name = "scan", usage = "scan", description = "浏览全部键值与类型")
+    private String executeScan(CommandParser.ParsedCommand parsed) {
+        Map<String, ValueWrapper> entries = new TreeMap<>(manager.getCurrentEntries());
+        if (entries.isEmpty()) return "当前集合没有数据";
+        StringBuilder result = new StringBuilder("KEY\tTYPE\tVALUE");
+        for (Map.Entry<String, ValueWrapper> entry : entries.entrySet()) {
+            result.append('\n').append(entry.getKey()).append('\t')
+                    .append(entry.getValue().getType().name()).append('\t')
+                    .append(entry.getValue().getValueAsString().replace("\n", "\\n"));
+        }
+        return result.toString();
     }
 
     // ========== Collection 操作 ==========
@@ -311,11 +357,33 @@ public class CommandExecutor {
         if (existing.getType() != ValueWrapper.ValueType.LIST) {
             return "错误: key '" + key + "' 不是 List 类型 (是 " + existing.getType().name() + ")";
         }
-        // 已有 List，追加元素
+        // 复制后重新写入，确保 WAL、缓存和索引同步更新。
         @SuppressWarnings("unchecked")
-        List<String> list = (List<String>) existing.getValue();
+        List<String> list = new ArrayList<>((List<String>) existing.getValue());
         list.add(element);
-        return "已追加: " + key + " = " + existing.getValueAsString();
+        ValueWrapper updated = new ValueWrapper(list, ValueWrapper.ValueType.LIST);
+        manager.update(key, updated);
+        return "已追加: " + key + " = " + updated.getValueAsString();
+    }
+
+    /** putS <key> <element> —— 向 Set 添加元素，重复元素会自动去重。 */
+    @CommandInfo(name = "putS", usage = "putS <key> <element>", description = "Set 添加元素")
+    private String executePutSet(CommandParser.ParsedCommand parsed) {
+        if (parsed.getArgs().length < 2) return "用法: putS <key> <element>";
+        String key = parsed.getArg(0);
+        String element = parsed.getArg(1);
+        ValueWrapper existing = manager.get(key);
+        Set<String> set = new LinkedHashSet<>();
+        if (existing != null) {
+            if (existing.getType() != ValueWrapper.ValueType.SET) {
+                return "错误: key '" + key + "' 不是 Set 类型 (是 " + existing.getType().name() + ")";
+            }
+            for (Object item : (Set<?>) existing.getValue()) set.add(String.valueOf(item));
+        }
+        boolean added = set.add(element);
+        ValueWrapper updated = new ValueWrapper(set, ValueWrapper.ValueType.SET);
+        if (existing == null) manager.put(key, updated); else manager.update(key, updated);
+        return (added ? "已添加: " : "元素已存在: ") + key + " = " + updated.getValueAsString();
     }
 
     /**
@@ -340,9 +408,11 @@ public class CommandExecutor {
             return "错误: key '" + key + "' 不是 Map 类型 (是 " + existing.getType().name() + ")";
         }
         @SuppressWarnings("unchecked")
-        Map<String, String> map = (Map<String, String>) existing.getValue();
+        Map<String, String> map = new HashMap<>((Map<String, String>) existing.getValue());
         map.put(mapKey, mapValue);
-        return "已添加: " + key + " = " + existing.getValueAsString();
+        ValueWrapper updated = new ValueWrapper(map, ValueWrapper.ValueType.MAP);
+        manager.update(key, updated);
+        return "已添加: " + key + " = " + updated.getValueAsString();
     }
 
     // ========== 索引操作 ==========
@@ -384,51 +454,20 @@ public class CommandExecutor {
      */
     @CommandInfo(name = "help", usage = "help", description = "显示帮助信息")
     private String executeHelp(CommandParser.ParsedCommand parsed) {
-        return """
-                ╔══════════════════════════════════════════════════════════╗
-                ║              MyNoSQL 命令帮助                           ║
-                ╠══════════════════════════════════════════════════════════╣
-                ║ === 基本操作 ===                                        ║
-                ║ put <key> <value>             存入数据                   ║
-                ║ get <key>                     获取数据                   ║
-                ║ update <key> <newValue>       更新数据                   ║
-                ║ delete <key>                  删除数据                   ║
-                ║ keys                          列出所有 key              ║
-                ║ exists <key>                  判断 key 是否存在         ║
-                ║                                                         ║
-                ║ === Collection ===                                      ║
-                ║ createCollection <name>       创建集合                   ║
-                ║ dropCollection <name>         删除集合                   ║
-                ║ use <name>                    切换集合                   ║
-                ║ showCollections               列出所有集合              ║
-                ║                                                         ║
-                ║ === 批量操作 ===                                        ║
-                ║ batchPut <k1> <v1> ...        批量插入                   ║
-                ║ batchDelete <k1> <k2> ...     批量删除                   ║
-                ║ batchUpdate <k1> <v1> ...     批量更新                   ║
-                ║                                                         ║
-                ║ === 复杂类型 ===                                        ║
-                ║ putL <key> <element>          List 追加元素             ║
-                ║ putM <key> <mk> <mv>          Map 添加键值对            ║
-                ║                                                         ║
-                ║ === 索引 ===                                            ║
-                ║ createIndex <key>             创建索引                   ║
-                ║ dropIndex <key>               删除索引                   ║
-                ║ findByIndex <key> <value>     按索引查询                ║
-                ║                                                         ║
-                ║ === 缓存 ===                                            ║
-                ║ cacheStats                    缓存统计信息              ║
-                ║ clearCache                    清空缓存                   ║
-                ║                                                         ║
-                ║ === 持久化 ===                                          ║
-                ║ save                          手动保存到磁盘            ║
-                ║ checkpoint                    WAL 检查点                 ║
-                ║ info                          显示数据库信息            ║
-                ║                                                         ║
-                ║ === 系统 ===                                            ║
-                ║ help                          显示帮助                   ║
-                ║ exit / quit                   退出                       ║
-                ╚══════════════════════════════════════════════════════════╝
-                """;
+        List<CommandInfo> commands = Arrays.stream(getClass().getDeclaredMethods())
+                .map(method -> method.getAnnotation(CommandInfo.class))
+                .filter(Objects::nonNull)
+                .sorted(Comparator.comparing(CommandInfo::name, String.CASE_INSENSITIVE_ORDER))
+                .toList();
+        StringBuilder help = new StringBuilder("MyNoSQL 命令帮助（由 @CommandInfo 反射生成）\n");
+        for (CommandInfo command : commands) {
+            help.append(String.format("  %-42s %s%n", command.usage(), command.description()));
+        }
+        help.append("  listIndexes                               列出当前集合索引\n")
+                .append("  cacheStats / clearCache                   缓存统计 / 清空缓存\n")
+                .append("  checkpoint / rotate / info                检查点 / 归档 / 状态\n")
+                .append("  REST GET /collections/<集合>/<key>         REST 风格 Socket 请求\n")
+                .append("  exit / quit                               退出");
+        return help.toString();
     }
 }

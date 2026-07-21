@@ -10,6 +10,7 @@ import com.mynosql.storage.StorageManager;
 import java.io.*;
 import java.net.*;
 import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Server —— 服务器主类（程序入口）
@@ -38,6 +39,9 @@ public class Server {
     /** Master 地址（Slave 模式下需要） */
     private String masterAddress = null;
 
+    /** 集群配置路径。 */
+    private String clusterConfigPath = Config.CLUSTER_CONF;
+
     /** 存储管理器 */
     private StorageManager storageManager;
 
@@ -60,6 +64,8 @@ public class Server {
      */
     private ExecutorService threadPool;
 
+    private final AtomicBoolean shuttingDown = new AtomicBoolean();
+
     /**
      * 解析命令行参数
      * --role master/slave
@@ -77,6 +83,9 @@ public class Server {
                 }
                 case "--master" -> {
                     if (i + 1 < args.length) masterAddress = args[++i];
+                }
+                case "--config" -> {
+                    if (i + 1 < args.length) clusterConfigPath = args[++i];
                 }
             }
         }
@@ -98,6 +107,7 @@ public class Server {
         // 2. 初始化 FileManager，从磁盘加载数据
         fileManager = new FileManager();
         fileManager.load(storageManager);
+        storageManager.initializeAfterSnapshotLoad();
 
         // 3. 创建命令执行器
         commandExecutor = new CommandExecutor(storageManager);
@@ -107,10 +117,7 @@ public class Server {
             replicationManager = new ReplicationManager();
             ClusterConfig clusterConfig = new ClusterConfig();
             // 尝试从配置文件加载
-            String confPath = Server.class.getClassLoader().getResource(Config.CLUSTER_CONF) != null
-                    ? Server.class.getClassLoader().getResource(Config.CLUSTER_CONF).getPath()
-                    : Config.CLUSTER_CONF;
-            clusterConfig.loadFromFile(confPath);
+            clusterConfig.loadFromFile(clusterConfigPath);
             replicationManager.loadFromConfig(clusterConfig);
             System.out.println("[Server] Master 模式，已注册 " + replicationManager.getSlaveCount() + " 个 Slave");
         } else {
@@ -150,7 +157,8 @@ public class Server {
 
                     // 创建客户端处理线程
                     ClientHandler handler = new ClientHandler(
-                            clientSocket, commandExecutor, fileManager, storageManager);
+                            clientSocket, commandExecutor, fileManager, storageManager,
+                            "slave".equalsIgnoreCase(role));
 
                     // 如果是 Master，给 handler 设置复制管理器
                     if (replicationManager != null) {
@@ -175,11 +183,17 @@ public class Server {
      * 关闭服务器（释放所有资源）
      */
     private void shutdown() {
+        if (!shuttingDown.compareAndSet(false, true)) return;
         // 保存数据到磁盘
-        fileManager.save(storageManager);
+        if (fileManager != null && storageManager != null
+                && fileManager.save(storageManager)) {
+            if (!storageManager.checkpoint()) {
+                System.err.println("[Server] 关闭时清理 WAL 失败，快照已保存");
+            }
+        }
 
         // 关闭 WAL
-        storageManager.shutdown();
+        if (storageManager != null) storageManager.shutdown();
 
         // 关闭复制管理器
         if (replicationManager != null) {
